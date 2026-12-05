@@ -43,6 +43,11 @@ BioGuard(의료)와 Agent Platform의 실행 기록은 게임 데이터가 아�
 - DB: 로컬 개발과 배포 모두 PostgreSQL을 사용한다(Docker 불필요, 로컬은 Homebrew PostgreSQL 17 등 직접 실행). SQLAlchemy 2.0 + Alembic으로 표준 SQL만 사용해 SQLite 테스트 호환성도 유지한다.
 - 배포 목표(후속, 승인 필요): Vercel + 관리형 PostgreSQL(예: Neon) + 하루 1회 cron. 무료 한도·이용 조건·Python 실행 제한은 배포 전에 공식 문서로 확인한다.
 
+## 로컬 전용 범위
+- 웹의 관리 요청은 Next.js 서버에서 키를 붙인다. 브라우저에 키를 노출하지 않는다.
+- 웹에는 로그인이 없다. 공개 배포 전에 관리자 로그인 방식을 정한다.
+- 외부 API(Steam 등), AI 모델 호출, 소비 프로젝트 수정은 범위 밖이다.
+
 ## 핵심 개념
 - **world**: 설정과 시드를 가진 가상 게임 하나. 가상 시작 시각(UTC)을 가진다.
 - **day**: world의 가상 하루. `(world_id, day_index)`는 유일하다.
@@ -60,8 +65,8 @@ BioGuard(의료)와 Agent Platform의 실행 기록은 게임 데이터가 아�
 | daily_metrics | world_id, day_index, dau, sessions, currency_supply, currency_sink |
 | incidents | world_id, type, start_day, end_day, params(JSON), cancelled — 읽기 API 비공개 |
 
-## M2~M4 표 (구현자가 열을 설계하고 이 문서에 기록)
-- M2 (설계 확정):
+## M2~M4 표
+- M2:
   - `players` 확장 열: `level`, `xp`, `tutorial_completed`, `guild_id`(nullable FK → `guilds`)
   - `items`: `world_id, item_id, name, category, rarity, base_price_gold`
   - `characters`: `world_id, character_id, name, rarity, role, element`
@@ -78,13 +83,13 @@ BioGuard(의료)와 Agent Platform의 실행 기록은 게임 데이터가 아�
   - `reports`: `world_id, report_id, day_index, virtual_tick, reporter_user_id, target_user_id, reason_code, summary`
   - `tickets`: `world_id, ticket_id, day_index, virtual_tick, user_id, category, status, subject, body, game_version`
   - `reviews`: `world_id, review_id, day_index, virtual_tick, user_id, platform, rating(1~5), title, body, game_version`
-- M3 (설계 확정):
+- M3:
   - `canon_versions`: `world_id, canon_version_id, label, game_version, introduced_day, is_active`
   - `lore_documents`: `world_id, document_id, canon_version_id, title, doc_type(chronicle|codex|biography|artifact_log), published_day, game_version`
   - `lore_passages`: `world_id, passage_id, document_id, passage_index, text`
   - `entities`: `world_id, entity_id, entity_type(character|item|location|faction|npc), name, summary` (`CHR-*`/`ITM-*`는 M2와 동일 ID 공유)
   - `relations`: `world_id, relation_id, canon_version_id, subject, predicate, object, valid_from, valid_to, passage_id(nullable), published_day`
-- M4 (설계 확정):
+- M4:
   - `builds`: `world_id, build_id, game_version, patch_id(nullable FK → patches), commit_sha, built_day, virtual_tick, status(released|rolled_back)`
   - `test_cases`: `world_id, test_case_id, suite, title, target, is_critical`
   - `test_runs`: `world_id, test_run_id, day_index, virtual_tick, build_id, test_case_id, status(passed|failed|flaky), duration_ms, error_signature(nullable)`
@@ -118,8 +123,12 @@ M4: `api_request {route, status_code, latency_ms, trace_id, request_id, build_id
 | 퀘스트 보상 골드 | 100 | 0 이상 |
 | 상점 가격 골드 | 80 | 1 이상 |
 | 구매 확률 | 0.4 | 0~1 |
+| 게임 버전 | 1.0.0 | 1~40자 |
+| 가챠 실행 확률 | 0.35 | 0~1 |
+| 인앱 결제 확률 | 0.12 | 0~1 |
+| 기본 환불률 | 0.02 | 0~1 |
 
-영역별로 켜고 끌 수 있게 하고, M2~M4 설정 항목은 구현하며 추가한다.
+영역별로 켜고 끌 수 있다(`domains`).
 
 사건
 - 운영(M1·M2): `activity_drop`, `reward_duplicate`, `farming`, `refund_spike`, `gacha_rate_mismatch`
@@ -138,8 +147,17 @@ M4 빌드는 품질 영역을 켜고 실제로 생성한 날부터 기록한다.
 - 같은 world의 동시 생성은 막는다.
 - 잔액은 음수가 될 수 없고 `이전 잔액 + delta = balance_after`.
 
-## 용량 (추정, 실측 필요)
-유저 1,000명 × 하루 30건 × 500B ≈ 하루 15MB(인덱스 제외). M1만의 추정이며 M2~M4를 켜면 늘어난다. 영역별 실측값을 기록한다. 기본 100명. 후속 단계에서 원본 이벤트는 30~90일 보관하고 daily_metrics는 계속 보관한다.
+## 용량
+유저 1,000명 × 하루 30건 × 500B ≈ 하루 15MB(인덱스 제외). M1만의 추정이며 M2~M4를 켜면 늘어난다. 기본 100명. 후속 단계에서 원본 이벤트는 30~90일 보관하고 daily_metrics는 계속 보관한다.
+
+### 실측 (2026-12-05, PostgreSQL 17, 기본 설정, 1일 생성)
+이후 수정 전의 측정값이다.
+- **M1만**: `users=100` `events=209건`(전체 `376KB`), `users=1000` `events=1,957건`(전체 `1.44MB`)
+- **M1+M2**: `users=100` `events=641건`(전체 `1.16MB`), `users=1000` `events=6,100건`(전체 `4.05MB`)
+- **M1+M2+M3**: `users=100` `events=629건`(`lore` `200KB`, 전체 `1.34MB`), `users=1000` `events=5,975건`(`lore` `200KB`, 전체 `4.20MB`)
+- **M1~M4 전체 활성**:
+  - `users=100`: `events=679건`, `dau=56`, `qa` 8개 테이블 `344KB`, `events`(인덱스 포함) `368KB`, 전체 `1.70MB`
+  - `users=1000`: `events=5,899건`, `dau=542`, `qa` 8개 테이블 `424KB`, `events`(인덱스 포함) `2.31MB`, 전체 `4.55MB`
 
 ## 참고
 `xo-yeon/ai-portfolio-hub`의 이벤트 형식·원장·멱등성·가상 시간·정답 분리 설계를 참고할 수 있다. 코드를 복사하거나 그 저장소를 수정하지 않는다.

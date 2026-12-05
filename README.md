@@ -3,16 +3,23 @@
 GameOps AI·LoreGraph·QA Sentinel이 쓸 가상의 수집형 RPG 데이터를 만들고, DB에 쌓고, 다른 프로젝트에 읽기 API로 제공하는 사이트.
 
 ```
-에디터 설정 → [생성] 버튼 또는 하루 1회 예약 실행 → DB 저장 → 읽기 API → 소비 프로젝트(GameOps AI 등)
+에디터 설정 → [생성] 버튼 → DB 저장 → 읽기 API → 소비 프로젝트(GameOps AI 등)
 ```
 
-모든 데이터는 합성이다. 현재 상태: **M1·M2·M3·M4 전체 로컬 구현 및 검증 완료.**
+모든 데이터는 합성이다. 현재 상태: **M1~M4 로컬 구현 완료.** 배포, 하루 1회 예약 실행, 소비 프로젝트 연동은 아직 없다.
+
+```mermaid
+flowchart LR
+    B[브라우저] --> W["Next.js :3000<br/>에디터 + API 프록시"]
+    W -->|Bearer 키| A["FastAPI :8000<br/>생성 엔진 + 읽기 API"]
+    A --> D[("PostgreSQL 17<br/>game_data_lab")]
+    C[소비 프로젝트] -.->|"읽기 키 (미연동)"| A
+```
 
 ## 문서
 - [AGENTS.md](AGENTS.md): 작업 규칙
 - [docs/DESIGN.md](docs/DESIGN.md): 범위, 구조, 데이터 모델
 - [docs/API.md](docs/API.md): API 계약
-- [docs/TASK-01.md](docs/TASK-01.md): 첫 작업 지시서
 - [HANDOFF.md](HANDOFF.md): 현재 상태와 다음 작업
 
 ## 로컬 실행 방법 (PostgreSQL 17 + FastAPI + Next.js)
@@ -50,7 +57,13 @@ npm run dev
 ```
 브라우저에서 `http://localhost:3000`에 접속합니다. 관리/읽기 키는 Next.js 서버 Route Handler에서만 부착되며 브라우저 번들에는 포함되지 않습니다.
 
-### 5. 검증 명령
+### 5. 저장 데이터 확인
+웹에서 world를 만든 뒤 하루 생성을 실행해야 이벤트와 지표가 쌓인다.
+```bash
+psql -d game_data_lab -c "SELECT world_id, name, next_day_index FROM worlds"
+```
+
+### 6. 검증 명령
 ```bash
 # 백엔드 테스트 및 타입 검사
 cd apps/api && ../../.venv/bin/pytest -v && ../../.venv/bin/mypy src tests
