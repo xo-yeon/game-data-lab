@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.local/
+.venv/
+__pycache__/
+*.sqlite
+node_modules/
+.next/
+.DS_Store
