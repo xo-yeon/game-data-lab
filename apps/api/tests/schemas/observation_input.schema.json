@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/xo-yeon/gameops-ai/foundation/schemas/observation_input.schema.json",
+  "title": "GameOps AI Observation Input",
+  "description": "Synthetic or approved read-only observation input contract for GameOps AI. Excludes secrets, personal identifiers, patient records, evaluator answers, and generator seeds.",
+  "type": "object",
+  "required": ["schema_version", "source", "users", "until_tick", "events"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "portfolio-observations-1"
+    },
+    "source": {
+      "type": "string",
+      "enum": ["synthetic", "approved_readonly"]
+    },
+    "dataset_label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Optional human-readable label for the observation bundle."
+    },
+    "epoch_start_utc": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "UTC ISO-8601 timestamp corresponding to virtual_tick 0. Used to bucket virtual_tick (seconds) into UTC calendar days."
+    },
+    "until_tick": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Observation cutoff in seconds since epoch_start_utc. If until_tick % 86400 !== 0, the final UTC day is partial."
+    },
+    "users": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["user_id", "segment"],
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "description": "Pseudonymous user identifier; must not be an email, phone number, or real name."
+          },
+          "segment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        }
+      }
+    },
+    "annotations": {
+      "type": "array",
+      "description": "Optional live-ops context markers (patch releases, in-game events, maintenance windows). Used for temporal context only, never causal proof.",
+      "items": {
+        "type": "object",
+        "required": ["annotation_id", "type", "virtual_tick", "label"],
+        "additionalProperties": false,
+        "properties": {
+          "annotation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "type": {
+            "type": "string",
+            "enum": ["patch", "event", "maintenance"]
+          },
+          "virtual_tick": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "game_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["event_id", "event_type", "virtual_tick", "user_id", "game_version", "payload"],
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "event_type": {
+            "type": "string",
+            "enum": ["session_started", "currency_changed"]
+          },
+          "virtual_tick": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "user_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "game_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "payload": {
+            "type": "object"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "event_type": { "const": "session_started" } }
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "type": "object",
+                  "required": ["session_id"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "session_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "event_type": { "const": "currency_changed" } }
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "type": "object",
+                  "required": ["transaction_id", "currency", "delta", "balance_after", "source"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "transaction_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "currency": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    "delta": {
+                      "type": "number"
+                    },
+                    "balance_after": {
+                      "type": "number"
+                    },
+                    "source": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "description": "Positive delta indicates a currency source (e.g. quest, event_reward); negative delta indicates a currency sink (e.g. shop_purchase, craft_fee)."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
